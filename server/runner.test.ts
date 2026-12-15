@@ -742,6 +742,45 @@ test('a signed-out Codex account resumes itself after signing in again', async (
   assert.equal(store.getEvents(task.id).filter((e) => e.kind === 'error').length, 0);
 });
 
+test('all out: the first subscription with room again takes the waiting tasks, also its own provider', async (t) => {
+  const { resumeOnFallback } = await import('./runner.ts');
+  const accounts = await import('./accounts.ts');
+  codexFallback(t);
+  // Given: Claude has no usable account for Kim, and Kim has waiting tasks on both providers.
+  accounts.accountProblemHit('xorg', { reason: 'Test: no Claude account for Kim', auth: false }, 'kim');
+  accounts.accountProblemHit('test', { reason: 'Test: no Claude account for Kim', auth: false }, 'kim');
+  t.after(() => {
+    accounts.accountWorked('xorg');
+    accounts.accountWorked('test');
+  });
+  const waiting = ['codex-fb', 'codex-fb', undefined].map((provider) => {
+    const task = store.createTask({ prompt: 'p', cwd: work, model: '', provider, owner: 'kim', createdBy: { kind: 'person', person: 'kim' } });
+    store.updateTask(task.id, { status: 'input', pending: 'limit', limitResetsAt: Date.now() + 60_000 });
+    codexWorks(task.id);
+    return task;
+  });
+  const { getSettings, saveSettings } = await import('./settings.ts');
+  const { noteProviderStatus } = await import('./runner.ts');
+  const previous = getSettings('kim');
+  const fallback = { by: 'room' as const, order: ['claude', 'codex-fb'] };
+  saveSettings({ fallback, preferredAccount: { agent: 'codex-fb', account: 'codex-fb' } }, 'kim');
+  t.after(() => { saveSettings({ fallback: previous.fallback, preferredAccount: previous.preferredAccount ?? null }, 'kim'); });
+  const status = (pct: number) => noteProviderStatus('kim', { id: 'codex-fb', kind: 'codex', name: 'Codex', models: [''], ready: true, usage: [{ pct, resetsAt: Date.now() + 60_000 }] });
+  status(100);
+  assert.equal(getSettings('kim').preferredAccount, null);
+  assert.deepEqual(getSettings('kim').fallback, fallback);
+  assert.equal(await resumeOnFallback(), 0);
+  // A fresh status with room wakes every task, including the ones already on that provider.
+  status(5);
+  await until('all three waiting tasks go on', () => waiting.every((w) => starts(w.id, 'codex') === 1 && !store.getTask(w.id)!.busy));
+  assert.equal(getSettings('kim').preferredAccount, null);
+  for (const w of waiting) {
+    const cur = store.getTask(w.id)!;
+    assert.equal(cur.provider, 'codex-fb');
+    assert.notEqual(cur.pending, 'limit');
+  }
+});
+
 test('the failed-turn wait never runs the failed provider by itself (#2867)', async (t) => {
   const { resumeOnFallback, resumeOnServerAccount } = await import('./runner.ts');
   // Given: five minutes after the failed turn, Codex still out.

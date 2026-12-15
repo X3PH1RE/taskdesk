@@ -41,6 +41,7 @@ before(async () => {
 });
 after(() => {
   api?.close();
+  store.flushTasks();
   fs.rmSync(dir, { recursive: true, force: true });
 });
 

@@ -309,6 +309,9 @@ struct AIModelsView: View {
     @State private var adding = false
     /// GET /api/providers' other parts: the default model (`use`), the subscriptions and their order.
     @State private var use: ModelRows.Pick?
+    /// The one account new tasks take (ProvidersPage.inUse); `hasInUse` false on an older server.
+    @State private var inUse: ProvidersPage.InUse?
+    @State private var hasInUse = false
     @State private var subs: [String] = []
     @State private var fallback: PersonalSettings.Fallback?
     @State private var routeMode: String?
@@ -611,14 +614,15 @@ struct AIModelsView: View {
     /// One Claude account with its ⋯ menu (the web's `accountRow`), the cap form and the Sharing editor below it.
     @ViewBuilder private func accountCard(_ a: AccountUsage, pos: Int) -> some View {
         let v = viewer
-        let items = AccountMenu.items(a, pos: pos, usable: shown.count, all: accounts ?? [], viewer: v)
+        let rowInUse = ProvidersPage.claudeInUse(inUse, has: hasInUse, active: a.active == true)
+        let items = AccountMenu.items(a, pos: pos, usable: shown.count, all: accounts ?? [], viewer: v, inUse: rowInUse)
         let below: AnyView? = capFor == a.id
             ? AnyView(CapForm(cap: a.cap, onCancel: { capFor = nil }, onSave: { five, week in saveCap(a, five, week) }))
             : (v.admin && sharingFor == a.id)
                 ? AnyView(SharingEditor(shares: AccountMenu.Shares(owner: a.owner ?? "company", sharedWith: a.sharedWith ?? []), people: people, name: personName,
                                         onChange: { c in share(a, c) }, onClose: { sharingFor = nil }))
                 : nil
-        UsageCard(account: a, menu: items, onMenu: { act($0, a) }, below: below)
+        UsageCard(account: a, inUse: rowInUse, menu: items, onMenu: { act($0, a) }, below: below)
     }
 
     /// A provider's card and its ⋯ menu (ProviderMenu.items): Sharing, Move up / down within its vendor, Account email,
@@ -627,8 +631,8 @@ struct AIModelsView: View {
     @ViewBuilder private func providerCard(_ p: ProviderUsage) -> some View {
         if p.showsAccounts {
             let rows = p.accountRows
-            let inUse = p.inUseId()
-            ForEach(Array(rows.enumerated()), id: \.element.id) { i, a in providerAccountCard(a, agent: p, pos: i, inUse: a.id == inUse) }
+            let old = p.inUseId()
+            ForEach(Array(rows.enumerated()), id: \.element.id) { i, a in providerAccountCard(a, agent: p, pos: i, inUse: ProvidersPage.rowInUse(inUse, has: hasInUse, id: a.id) ?? (a.id == old)) }
         } else {
             providerAccountCard(p, agent: nil, pos: 0)
         }
@@ -645,13 +649,14 @@ struct AIModelsView: View {
 
     /// One provider's card, or one account's row of its agent (`agent` set, `pos` its place in the person's order,
     /// `inUse`: the account new tasks take).
-    @ViewBuilder private func providerAccountCard(_ p: ProviderUsage, agent: ProviderUsage?, pos: Int, inUse: Bool = false) -> some View {
+    @ViewBuilder private func providerAccountCard(_ p: ProviderUsage, agent: ProviderUsage?, pos: Int, inUse rowInUse: Bool = false) -> some View {
         let grants = p.accountGrants ?? []
         let canShare = viewer.admin && !grants.isEmpty
         let key = "provider:\(p.id)" // i18n-ignore: an id
         let vSubs = agent == nil ? self.vendorSubs(of: p) : []
-        let items = agent.map { ProviderMenu.accountItems(p, pos: pos, agent: $0, viewer: viewer, personName: personName, adds: store.addsAccounts) }
-            ?? ProviderMenu.items(p, vendorSubs: vSubs, viewer: viewer, personName: personName, adds: store.addsAccounts)
+        let cardInUse = agent == nil ? (ProvidersPage.rowInUse(inUse, has: hasInUse, id: p.id) ?? (use?.provider == p.id)) : rowInUse
+        let items = agent.map { ProviderMenu.accountItems(p, pos: pos, agent: $0, viewer: viewer, personName: personName, adds: store.addsAccounts, inUse: hasInUse ? cardInUse : nil) }
+            ?? ProviderMenu.items(p, vendorSubs: vSubs, viewer: viewer, personName: personName, adds: store.addsAccounts, inUse: hasInUse ? cardInUse : nil)
         let below: AnyView? = {
             if agent != nil && capFor == key {
                 return AnyView(CapForm(cap: p.cap, onCancel: { capFor = nil }, onSave: { five, week in saveProviderCap(p, five, week) }))
@@ -689,14 +694,14 @@ struct AIModelsView: View {
             }
             return nil
         }()
-        // An account row: a tap on one that is not first puts it first, like a tap on a Claude account.
+        // An account row: a tap on one that is not in use makes it the one new tasks take, like a tap on a Claude account.
+        let pick: (() -> Void)? = items.contains(.useFirst) && hasInUse ? { useForNew(agent ?? p, p.id) } : nil
         if let agent {
-            let pick: (() -> Void)? = pos > 0 ? { useFirst(agent, p.id) } : nil
             let logo = ModelRows.logoKey(ModelRows.Provider(id: agent.id, name: agent.name, kind: agent.kind, ready: agent.ready, agent: agent.agent))
             ProviderUsageCard(provider: p, menu: items, onMenu: { actProvider($0, p, vendorSubs: vSubs, agent: agent) }, below: below,
-                              account: ProviderUsageCard.AccountRow(logo: logo, inUse: inUse, onPick: pick))
+                              account: ProviderUsageCard.AccountRow(logo: logo, inUse: rowInUse, onPick: pick))
         } else {
-            ProviderUsageCard(provider: p, menu: items, onMenu: { actProvider($0, p, vendorSubs: vSubs) }, below: below)
+            ProviderUsageCard(provider: p, menu: items, onMenu: { actProvider($0, p, vendorSubs: vSubs) }, below: below, inUse: cardInUse, onPick: pick)
         }
     }
 
@@ -725,7 +730,7 @@ struct AIModelsView: View {
         case .preferGrant(let grantId, _):
             if let agent { useFirst(agent, grantId) } else { preferGrant(p, grantId: grantId) }
         case .useFirst:
-            if let agent { useFirst(agent, p.id) }
+            if hasInUse { useForNew(agent ?? p, p.id) } else if let agent { useFirst(agent, p.id) }
         case .addAccount:
             addAccount(agent ?? p)
         case .signIn:
@@ -798,6 +803,34 @@ struct AIModelsView: View {
         Task {
             do {
                 try await api.providerAccountOrder(agent.id, order: order)
+                error = nil
+            } catch {
+                self.error = error.localizedDescription
+            }
+            await load(refresh: false)
+        }
+    }
+
+    /// Prioritize this account until its limit without rewriting the account order.
+    private func useForNew(_ agent: ProviderUsage, _ account: String) {
+        guard let api = store.api else { return }
+        Task {
+            do {
+                try await api.useForNew(agent: agent.id, account: account)
+                error = nil
+            } catch {
+                self.error = error.localizedDescription
+            }
+            await load(refresh: false)
+        }
+    }
+
+    private func useClaudeForNew(_ a: AccountUsage) {
+        guard let api = store.api else { return }
+        Task {
+            do {
+                if !viewer.multiplayer && a.active != true { try await api.switchAccount(a) }
+                try await api.useForNew(agent: "claude", account: a.id)
                 error = nil
             } catch {
                 self.error = error.localizedDescription
@@ -912,6 +945,7 @@ struct AIModelsView: View {
         switch item {
         case .moveUp: reorder(a, -1)
         case .moveDown: reorder(a, 1)
+        case .useForNew: useClaudeForNew(a)
         case .check:
             guard let api = store.api else { return }
             Task {
@@ -1173,6 +1207,8 @@ struct AIModelsView: View {
                             providers = page.providers
                             loadingProviders = false
                             use = page.use
+                            inUse = page.inUse
+                            hasInUse = page.hasInUse
                             if let s = page.subscriptions { subs = s }
                             if let f = page.fallback { fallback = f }
                         }
@@ -1209,11 +1245,40 @@ struct ProvidersPage: Decodable {
     var use: ModelRows.Pick?
     var subscriptions: [String]?
     var fallback: PersonalSettings.Fallback?
+    /// "In use": the one account across every agent that new tasks take (web/inuse.ts, worked out by the server; the
+    /// phone only shows it). `hasInUse` false: a server from before it, the rows keep their own old rule.
+    var inUse: InUse?
+    var hasInUse = false
+
+    struct InUse: Decodable, Equatable { var agent: String; var account: String }
+
+    enum CodingKeys: String, CodingKey { case providers, use, subscriptions, fallback, inUse }
+    init(from d: Decoder) throws {
+        let c = try d.container(keyedBy: CodingKeys.self)
+        providers = try c.decode([ProviderUsage].self, forKey: .providers)
+        use = try c.decodeIfPresent(ModelRows.Pick.self, forKey: .use)
+        subscriptions = try c.decodeIfPresent([String].self, forKey: .subscriptions)
+        fallback = try c.decodeIfPresent(PersonalSettings.Fallback.self, forKey: .fallback)
+        hasInUse = c.contains(.inUse)
+        inUse = try c.decodeIfPresent(InUse.self, forKey: .inUse)
+    }
+    init(providers: [ProviderUsage], use: ModelRows.Pick? = nil, subscriptions: [String]? = nil, fallback: PersonalSettings.Fallback? = nil, inUse: InUse? = nil, hasInUse: Bool = false) {
+        self.providers = providers; self.use = use; self.subscriptions = subscriptions; self.fallback = fallback; self.inUse = inUse; self.hasInUse = hasInUse
+    }
+
+    /// Whether a Claude account row carries "In use" (`active`: the active Claude account), else nil (older server).
+    static func claudeInUse(_ inUse: InUse?, has: Bool, active: Bool) -> Bool? { has ? (inUse?.agent == "claude" && active) : nil }
+    /// Whether an agent's account row (or a provider card) carries it, else nil (older server).
+    static func rowInUse(_ inUse: InUse?, has: Bool, id: String) -> Bool? { has ? inUse?.account == id : nil }
 }
 
 extension API {
     func providersPage() async throws -> ProvidersPage {
         try JSONDecoder().decode(ProvidersPage.self, from: await send("/api/providers", timeout: 35))
+    }
+    /// Prioritize the selected account until it runs out.
+    func useForNew(agent: String, account: String) async throws {
+        _ = try await send("/api/providers/in-use", method: "POST", body: ["agent": agent, "account": account], timeout: 20)
     }
     /// Settings › AI providers › Preferred AI model: the model new tasks start on (POST /api/use, routes/accounts.ts);
     /// provider "auto" is Automatic. Tasks that wait on a usage limit go on with it.
@@ -1343,9 +1408,12 @@ private struct ProviderUsageCard: View {
     var menu: [ProviderMenu.Item] = []
     var onMenu: ((ProviderMenu.Item) -> Void)? = nil
     var below: AnyView? = nil
+    /// A provider card without account rows (an API key, a local model): it is the one new tasks take.
+    var inUse = false
     /// One account row of an agent (Codex, Antigravity, an ACP agent on its plan), drawn like a Claude account: the
     /// agent's logo, the account's email (else its name), the plan and the usage cap as the subtitle, the same badges
     /// and footer as a Claude account, a tap puts it first.
+    var onPick: (() -> Void)? = nil
     var account: AccountRow? = nil
 
     struct AccountRow {
@@ -1377,8 +1445,8 @@ private struct ProviderUsageCard: View {
             }
             .contentShape(Rectangle())
             // Only an account row that is not first takes a tap (the menu and the forms below keep their own).
-            .gesture(TapGesture().onEnded { account?.onPick?() }, including: account?.onPick != nil ? .all : .subviews)
-            .accessibilityAddTraits(account?.onPick != nil ? .isButton : [])
+            .gesture(TapGesture().onEnded { (account?.onPick ?? onPick)?() }, including: (account?.onPick ?? onPick) != nil ? .all : .subviews)
+            .accessibilityAddTraits((account?.onPick ?? onPick) != nil ? .isButton : [])
             if let below { below }
         }
         .padding(14)
@@ -1410,9 +1478,12 @@ private struct ProviderUsageCard: View {
             }
             Spacer(minLength: 4)
             if let account {
-                RowBadgeView(state: AccountRowState.of(provider, inUse: account.inUse))
+                let state = AccountRowState.of(provider, inUse: account.inUse)
+                RowBadgeView(state: state)
+                // In use but out of room right now: new tasks still start here and wait (web/inuse.ts).
+                if account.inUse && state != .inUse { RowBadgeView(state: .inUse) }
             } else {
-                ProviderStateBadge(ready: provider.ready, limited: limit != nil)
+                ProviderStateBadge(ready: provider.ready, limited: limit != nil, inUse: inUse)
             }
             if !menu.isEmpty {
                 Menu {
@@ -1588,10 +1659,22 @@ private struct MoreIcon: View {
 private struct ProviderStateBadge: View {
     let ready: Bool
     let limited: Bool
+    var inUse = false
 
     var body: some View {
+        if ready && !limited && inUse {
+            RowBadgeView(state: .inUse)
+        } else if inUse {
+            // In use but out of room right now: new tasks still start here and wait (web/inuse.ts).
+            HStack(spacing: 6) { plain; RowBadgeView(state: .inUse) }
+        } else {
+            plain
+        }
+    }
+
+    private var plain: some View {
         let (text, bad): (String, Bool) = !ready ? (tr("Not ready"), true) : limited ? (tr("Limited"), true) : (tr("Ready"), false)
-        Text(text).font(.caption.weight(.semibold))
+        return Text(text).font(.caption.weight(.semibold))
             .padding(.horizontal, 8).frame(minHeight: 20)
             .background(bad ? Palette.dangerSoft : Palette.surfaceStrong, in: Capsule())
             .foregroundStyle(bad ? Palette.danger : Palette.inkMuted)
@@ -1601,6 +1684,8 @@ private struct ProviderStateBadge: View {
 
 private struct UsageCard: View {
     let account: AccountUsage
+    /// "In use" from the server (ProvidersPage.claudeInUse); nil: an older server, the account's own `active`.
+    var inUse: Bool? = nil
     /// The account switch (a task's limit row): "Use this account" and, for a rejected login, "Sign in again".
     var onUse: (() -> Void)? = nil
     var onRelogin: (() -> Void)? = nil
@@ -1612,7 +1697,7 @@ private struct UsageCard: View {
     var below: AnyView? = nil
 
     var body: some View {
-        let state = AccountRowState.of(account)
+        let state = AccountRowState.of(account, inUse: inUse)
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 VStack(alignment: .leading, spacing: 2) {
@@ -1633,6 +1718,8 @@ private struct UsageCard: View {
                 }
                 Spacer(minLength: 4)
                 RowBadgeView(state: state)
+                // In use but out of room right now: new tasks still start here and wait (web/inuse.ts).
+                if inUse == true && state != .inUse { RowBadgeView(state: .inUse) }
                 if let menu, !menu.isEmpty {
                     Menu {
                         ForEach(menu, id: \.self) { item in
@@ -1678,6 +1765,7 @@ private struct UsageCard: View {
         }
         .padding(14)
         .raisedCard()
+        .gesture(TapGesture().onEnded { onMenu?(.useForNew) }, including: menu?.contains(.useForNew) == true ? .all : .subviews)
         .accessibilityElement(children: onUse == nil && onRelogin == nil && menu == nil ? .combine : .contain)
     }
 }

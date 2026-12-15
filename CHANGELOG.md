@@ -7,6 +7,7 @@ What changed for the person who uses Taskdesk. Versions follow [semantic version
 - Buttons, switches and badges stay readable in dark mode: the phone app's Report it (via GitHub) button and its other main buttons no longer show white text on a white button, switches show their knob, and on the web and Android the banners, counts and done ticks on red, green and blue no longer use white text that vanished on the light dark-mode colors. The Inbox's Sending… countdown bar shows in light mode.
 
 - The provider sign-in dialog groups the account and email, puts Check again beside the status and keeps Sign in easy to find on narrow screens. After Google asks for verification, waiting chats resume only once Antigravity accepts a prompt on that account.
+- AI providers marks one account across all providers as “In use”. Choose an account for new chats until its limit, then your usual order applies. When every subscription is full, the first one with room resumes all eligible chats waiting for quota.
 
 - Send now skips a ten-second shutdown delay on shared servers and includes a correction in the first prompt when a chat is still starting, even while an upload is being copied. Later replies stay queued.
 

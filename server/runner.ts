@@ -39,7 +39,7 @@ import { jobLast } from './worklist.ts';
 import { downloadProfile, uploadCopyName, uploadPaths } from './uploadpaths.ts';
 import { isAgentCommand, shownCommands, type SessionCommand } from '../web/slash.ts';
 import { type AskEv, answerNote, cardBeforeAnswer, cardWithoutText, closedNote, asksQuestion, leftNote, stateBefore } from './asks.ts';
-import { asPerson, currentPerson, getSettings, macTasksOf, useMacOf, userName } from './settings.ts';
+import { asPerson, currentPerson, getSettings, saveSettings, macTasksOf, useMacOf, userName } from './settings.ts';
 import { projectInstructions } from './projectcontext.ts';
 import { jobZone, nextCron, personZone, sessionZoneEnv } from './cronzone.ts';
 import { RANK_MAX, RANK_SYSTEM, rankPatches, rankPrompt, readRank } from './rank.ts';
@@ -213,6 +213,13 @@ function sharedLinux(p: Provider, person: string): string | undefined {
   return c?.shared ? c.linuxUser : undefined;
 }
 
+// End only the temporary choice that actually ran out. Other tasks may still be using an older account.
+function endPreference(person: string | null, id: string, claudeAccount?: string | null) {
+  const pref = getSettings(person).preferredAccount;
+  if (!pref || (id === 'claude' ? pref.agent !== id || (claudeAccount && pref.account !== claudeAccount) : pref.account !== id)) return;
+  saveSettings({ preferredAccount: null, use: null }, person);
+}
+
 /**
  * Records a live provider status check for `person`: caches exhausted usage windows in `probeExhausted`, clears it when
  * the provider has room again, and immediately wakes waiting limited tasks of `person` if a ready subscription has room
@@ -224,6 +231,7 @@ export function noteProviderStatus(person: string | null | undefined, st: Provid
   // Full, or at the cap the person set (like a Claude account's usage cap): skipped until its reset.
   const until = exhaustedUntil(st.usage) ?? cappedUntil(st.usage, st.cap);
   if (until !== null) {
+    endPreference(who, st.id);
     probeExhausted.mark(who, st.id, until);
     return;
   }
@@ -240,7 +248,7 @@ export function noteProviderStatus(person: string | null | undefined, st: Provid
       !transientTries.has(t.id) &&
       !fallbackChecking.has(t.id) &&
       (t.owner ?? null) === who &&
-      ((t.provider || 'claude') !== st.id || (st.kind === 'codex' && !!t.limitSignedOut && !!st.codexSessionVerified)),
+      ((t.provider || 'claude') !== st.id || isQuotaWait(t) || (st.kind === 'codex' && !!t.limitSignedOut && !!st.codexSessionVerified)),
   );
   if (waiting) void resumeOnFallback();
 }
@@ -322,6 +330,11 @@ async function pickSubscription(task: Task, except: string | null, retrySignedOu
     const order = byRoom(subs.map((p) => p.id), (id) => rooms.get(id) ?? null);
     subs = order.map((id) => subs.find((p) => p.id === id)!);
   }
+  const preference = getSettings(person).preferredAccount;
+  if (!except && preference) {
+    const id = preference.agent === 'claude' ? 'claude' : preference.account;
+    subs.sort((a, b) => Number(b.id === id) - Number(a.id === id));
+  }
   // Another account of the same agent first (Codex, Antigravity), as Claude moves to its next account.
   if (except) subs = sameKindFirst(subs, getProvider(except).kind);
   if (subs[0]?.kind === 'claude') return subs[0];
@@ -337,6 +350,7 @@ async function pickSubscription(task: Task, except: string | null, retrySignedOu
       for (const hit of st.limitHits ?? []) probeExhausted.mark(hit.person, p.id, hit.until);
       const until = exhaustedUntil(st.usage) ?? cappedUntil(st.usage, st.cap);
       if (until !== null) {
+        endPreference(person, p.id);
         probeExhausted.mark(who, p.id, until);
         continue;
       }
@@ -355,8 +369,9 @@ async function pickSubscription(task: Task, except: string | null, retrySignedOu
       if (st?.ready && (!retry(p) || st.codexSessionVerified)) {
         const who = st.limitOn ?? person;
         for (const hit of st.limitHits ?? []) probeExhausted.mark(hit.person, p.id, hit.until);
-        const until = exhaustedUntil(st.usage);
+        const until = exhaustedUntil(st.usage) ?? cappedUntil(st.usage, st.cap);
         if (until !== null) {
+          endPreference(person, p.id);
           probeExhausted.mark(who, p.id, until);
           continue;
         }
@@ -383,6 +398,10 @@ function pickAccount(task: Task): Task {
   if (accounts.length < 2) return task;
   const fr = getTask(task.id)?.freshRun;
   if ((task.sessionId && (task.sessionProvider ?? '') === current.id) || (fr?.sessionId && (fr.sessionProvider ?? '') === current.id)) return task;
+  // Keep the live choice made by Automatic (including "most room left") or a recovery on its selected account.
+  const pref = getSettings(person).preferredAccount;
+  const first = task.route || task.limitFrom ? current.id : pref?.account;
+  if (first) accounts.sort((a, b) => Number(b.id === first) - Number(a.id === first));
   const next = accounts.find((a) => !blocksReloginProvider(task, a) && !providerLimits.limited(accountSource(a, person), a.id) && !probeExhausted.limited(accountSource(a, person), a.id) && !skips(task, a.id) && fitsTask(a, task) && looksReady(a, person));
   if (!next || next.id === current.id) return task;
   updateTask(task.id, { provider: next.id });
@@ -4686,6 +4705,7 @@ async function settleTurn(taskId: string, run: Run) {
     const owner = task.owner ?? null;
     const claudeHit = from.kind === 'claude' && !outcome.limit.partial && (!loginFailed || accountHandled);
     const until = outcome.limit.resetsAt ?? Date.now() + 3_600_000;
+    if (!outcome.limit.partial) endPreference(owner, from.id, run.account);
     // The Mac has one Claude login: it is out until the reset.
     if (claudeHit && !isServer()) providerLimits.mark(owner, 'claude', until);
     let triedFallback = false;
@@ -6691,6 +6711,10 @@ export function returnFromLimit(): number {
   return n;
 }
 
+function isQuotaWait(t: Task) {
+  return !t.limitFailed && !t.limitSignedOut && !t.limitNoModel && !t.limitRemoved;
+}
+
 /** Tasks waiting at a usage limit move to another subscription of their owner as soon as one has room (e.g. after a
  * reset or after a restart). Never onto a pay-per-use provider or a local model: this runs by itself on a timer. */
 const fallbackChecking = new Set<string>();
@@ -6704,10 +6728,23 @@ export async function resumeOnFallback(): Promise<number> {
     fallbackChecking.add(t.id);
     try {
       const provider = t.provider || 'claude';
-      const to = await pickSubscription(t, provider, !!t.limitSignedOut);
+      // A plain usage limit: the provider the task waits on counts too, so the first subscription that has room again
+      // takes every waiting task, also when that is its own (its limit is over). A failed turn, a sign-in or no model
+      // keep it out; Claude's own accounts on a server go on through resumeOnServerAccount.
+      const own = getProvider(provider);
+      const plainLimit = isQuotaWait(t) && own.id === provider && !(own.kind === 'claude' && isServer());
+      const to = await pickSubscription(t, plainLimit ? null : provider, !!t.limitSignedOut);
       const cur = getTask(t.id);
       if (!to || !cur || cur.pending !== 'limit' || cur.status === 'archived' || running.has(cur.id) || blocksReloginProvider(cur, to)) continue;
       const from = getProvider(cur.provider);
+      if (to.id === provider && plainLimit) {
+        if (from.id !== provider) continue;
+        updateTask(cur.id, { limitResetsAt: null });
+        activity(cur.id, 'provider', `${to.name} has room again`);
+        void send(cur.id, `${to.name} has room again. Continue where you stopped.`, 'continue', 'system');
+        n++;
+        continue;
+      }
       if (to.id === provider) {
         if (from.id !== provider || !cur.limitSignedOut) continue;
         // The automatic re-login fixed the provider the task already uses. Keep its model and its way back to the
