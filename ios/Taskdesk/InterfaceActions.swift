@@ -131,6 +131,7 @@ enum InterfaceActions {
         "todos.list",
         "todos.who",
         "todos.group-filter",
+        "todos.mine-groups",
         "todos.search",
         "todos.style",
         "todos.display",
