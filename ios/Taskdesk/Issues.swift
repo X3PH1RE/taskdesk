@@ -678,14 +678,34 @@ struct IssuesView: View {
     }
 
     private func row(_ i: Issue) -> some View {
-        // A card with room to the screen's edges (16 pt, like the group chips above it).
-        Button { editing = i } label: {
-            IssueRow(issue: i, store: store).equatable()
-                .padding(.horizontal, 12)
-                .padding(.vertical, 10)
-                .background(Color.clear.raisedCard())
-        }
+        // A card with room to the screen's edges (16 pt, like the group chips above it). On the left the status circle:
+        // a tap picks the status (Done ticks it off), like Linear's phone app and the web's row; the rest opens the to-do.
+        HStack(alignment: .top, spacing: 0) {
+            Menu {
+                Picker(tr("Status"), selection: Binding(get: { i.status }, set: { s in setStatus(i, s) })) {
+                    ForEach(IssueRules.statuses, id: \.self) { s in Label(IssueRules.name(s), systemImage: IssueRules.statusIcon(s)).tag(s) }
+                }
+            } label: {
+                Image(systemName: IssueRules.statusIcon(i.status))
+                    .font(.system(size: 17))
+                    .foregroundStyle(IssueRules.statusColor(i.status))
+                    .frame(width: 44, height: 42)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.borderless)
+            .disabled(store.offline)
+            .accessibilityLabel(tr("Status"))
+            .accessibilityValue(IssueRules.name(i.status))
+            Button { editing = i } label: {
+                IssueRow(issue: i, store: store).equatable()
+                    .padding(.trailing, 12)
+                    .padding(.vertical, 10)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+            }
             .buttonStyle(PressableStyle())
+        }
+            .background(Color.clear.raisedCard())
             .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
             .listRowBackground(Color.clear)
             .listRowSeparator(.hidden)
@@ -702,6 +722,13 @@ struct IssuesView: View {
                     Button { Task { _ = await store.editIssue(i, IssueRules.moveInto(.people, i, me: me)) } } label: { Label(tr("Take it"), systemImage: "person") }.tint(.blue)
                 }
             }
+    }
+
+    private func setStatus(_ i: Issue, _ s: String) {
+        guard s != i.status else { return }
+        if s == "done" { done(i); return }
+        Haptics.selection()
+        Task { _ = await store.editIssue(i, ["status": s]) }
     }
 
     private func done(_ i: Issue) {
@@ -863,17 +890,17 @@ struct IssueRow: View, Equatable {
     var body: some View {
         let closed = IssueRules.closed(issue)
         HStack(alignment: .top, spacing: 10) {
-            Image(systemName: IssueRules.priorityIcon(issue.priority))
-                .font(.system(size: 13))
-                .foregroundStyle(issue.priority == 1 ? Palette.danger : Palette.inkMuted)
-                .frame(width: 20, height: 22)
-                .accessibilityLabel(tr(IssueRules.priorities[min(max(issue.priority, 0), 4)]))
             VStack(alignment: .leading, spacing: 4) {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Text(issue.text).font(.body).foregroundStyle(closed ? Palette.inkFaint : Palette.ink).strikethrough(issue.status == "canceled").multilineTextAlignment(.leading)
                 }
                 HStack(spacing: 8) {
-                    // Linear's rows lead with the key.
+                    // The priority only when one is set (the web's cards do the same); then Linear's key.
+                    if issue.priority > 0 {
+                        Image(systemName: IssueRules.priorityIcon(issue.priority))
+                            .foregroundStyle(issue.priority == 1 ? Palette.danger : Palette.inkMuted)
+                            .accessibilityLabel(tr(IssueRules.priorities[min(issue.priority, 4)]))
+                    }
                     Text(issue.key).monospacedDigit().foregroundStyle(Palette.inkFaint)
                     if let assignee {
                         Label(assignee, systemImage: "person")

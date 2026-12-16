@@ -220,7 +220,7 @@ fun IssuesScreen(
             val row: @Composable (Issue) -> Unit = { i ->
                 // A card with room to the screen's edges (16 dp, like the chips above it).
                 Box(Modifier.padding(horizontal = 16.dp, vertical = 4.dp).clip(RoundedCornerShape(12.dp)).border(0.5.dp, p.line, RoundedCornerShape(12.dp))) {
-                    IssueSwipeRow(i, list, enabled = !offline, onDone = { actions.done(i) }, onReopen = { actions.edit(i, mapOf("status" to "todo")) }) { editing = i.id }
+                    IssueSwipeRow(i, list, enabled = !offline, onDone = { actions.done(i) }, onReopen = { actions.edit(i, mapOf("status" to "todo")) }, onStatus = { s -> if (s == "done") actions.done(i) else actions.edit(i, mapOf("status" to s)) }) { editing = i.id }
                 }
             }
             if (simple) {
@@ -458,7 +458,7 @@ private fun Empty(text: String) {
 /** A row that a swipe to the right marks done (or opens again when it is closed). */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun IssueSwipeRow(i: Issue, list: IssueList, enabled: Boolean, onDone: () -> Unit, onReopen: () -> Unit, onClick: () -> Unit) {
+private fun IssueSwipeRow(i: Issue, list: IssueList, enabled: Boolean, onDone: () -> Unit, onReopen: () -> Unit, onStatus: (String) -> Unit, onClick: () -> Unit) {
     val p = LocalPalette.current
     val closed = IssueRules.closed(i)
     val state = rememberSwipeToDismissBoxState(confirmValueChange = { v ->
@@ -478,19 +478,36 @@ private fun IssueSwipeRow(i: Issue, list: IssueList, enabled: Boolean, onDone: (
             }
         },
     ) {
-        IssueRow(i, list, onClick)
+        IssueRow(i, list, onStatus = if (enabled) onStatus else null, onClick = onClick)
     }
 }
 
-/** One issue: priority, key and title; below who does it, the due date, labels and group. */
+/** One issue: its status circle (a tap picks the status, like Linear's phone app; the web's row has the same circle),
+ *  then the title; below the priority (when set), key, who does it, the due date, labels and group. */
 @Composable
-fun IssueRow(i: Issue, list: IssueList, onClick: () -> Unit) {
+fun IssueRow(i: Issue, list: IssueList, onStatus: ((String) -> Unit)? = null, onClick: () -> Unit) {
     val p = LocalPalette.current
     val closed = IssueRules.closed(i)
-    Row(Modifier.fillMaxWidth().background(p.surface).clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.Top) {
-        Box(Modifier.padding(top = 2.dp).size(18.dp), contentAlignment = Alignment.Center) { PriorityGlyph(i.priority) }
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+    var picking by remember { mutableStateOf(false) }
+    Row(Modifier.fillMaxWidth().background(p.surface).clickable(onClick = onClick).padding(horizontal = 4.dp, vertical = 2.dp), verticalAlignment = Alignment.Top) {
+        // A 44 dp target around the 18 dp circle.
+        Box(
+            Modifier.size(44.dp).then(if (onStatus != null) Modifier.clickable(onClickLabel = tr("Status")) { picking = true } else Modifier),
+            contentAlignment = Alignment.Center,
+        ) {
+            StatusGlyph(i.status, size = 18)
+            DropdownMenu(expanded = picking, onDismissRequest = { picking = false }) {
+                IssueRules.STATUSES.forEach { s ->
+                    DropdownMenuItem(
+                        text = { Text(IssueRules.name(s), fontWeight = if (s == i.status) FontWeight.SemiBold else null) },
+                        leadingIcon = { StatusGlyph(s, size = 16) },
+                        onClick = { picking = false; if (s != i.status) onStatus?.invoke(s) },
+                    )
+                }
+            }
+        }
+        Spacer(Modifier.width(4.dp))
+        Column(Modifier.weight(1f).padding(top = 10.dp, end = 12.dp, bottom = 10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Row(verticalAlignment = Alignment.Top) {
                 Text(
                     i.text, color = if (closed) p.inkFaint else p.ink, maxLines = 3, overflow = TextOverflow.Ellipsis,
@@ -498,7 +515,8 @@ fun IssueRow(i: Issue, list: IssueList, onClick: () -> Unit) {
                 )
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                // Linear's rows lead with the key.
+                // The priority only when one is set (the web's cards do the same); then Linear's key.
+                if (i.priority > 0) PriorityGlyph(i.priority)
                 Text(i.key, style = MaterialTheme.typography.labelSmall, color = p.inkFaint, maxLines = 1)
                 if (i.assignee != null || list.people.size > 1)
                     Text(IssueRules.assigneeName(i.assignee, list.me, list.people), style = MaterialTheme.typography.labelSmall, color = p.inkMuted)
