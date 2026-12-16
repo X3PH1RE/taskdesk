@@ -292,16 +292,6 @@ enum IssueRules {
         }
     }
 
-    static func statusIcon(_ s: String) -> String {
-        switch s {
-        case "backlog": return "circle.dashed"
-        case "todo": return "circle"
-        case "progress": return "circle.lefthalf.filled"
-        case "review": return "circle.righthalf.filled"
-        case "done": return "checkmark.circle.fill"
-        default: return "xmark.circle"
-        }
-    }
 
     static func statusColor(_ s: String) -> Color {
         switch s {
@@ -312,15 +302,6 @@ enum IssueRules {
         }
     }
 
-    static func priorityIcon(_ p: Int) -> String {
-        switch p {
-        case 1: return "exclamationmark.square.fill"
-        case 2: return "chart.bar.fill"
-        case 3: return "chart.bar"
-        case 4: return "chart.bar.xaxis"
-        default: return "minus"
-        }
-    }
 }
 
 extension Store {
@@ -637,8 +618,8 @@ struct IssuesView: View {
     /// The small mark in front of a group's name: its status or priority icon, a group's color.
     @ViewBuilder private func groupMark(_ key: String) -> some View {
         switch groupBy {
-        case .status: Image(systemName: IssueRules.statusIcon(key)).foregroundStyle(IssueRules.statusColor(key))
-        case .priority: Image(systemName: IssueRules.priorityIcon(Int(key) ?? 0)).foregroundStyle(Palette.inkMuted)
+        case .status: StatusGlyph(status: key, size: 13)
+        case .priority: PriorityGlyph(priority: Int(key) ?? 0, size: 13)
         case .group: Circle().fill(Color(personHex: store.issueList?.groups.first { $0.id == key }?.color ?? "") ?? Palette.inkFaint).frame(width: 7, height: 7)
         case .label where key != IssueRules.noLabel:
             Circle().fill(Color(personHex: store.issueList?.labels.first { $0.name.lowercased() == key }?.color ?? "") ?? Palette.inkFaint).frame(width: 7, height: 7)
@@ -683,12 +664,10 @@ struct IssuesView: View {
         HStack(alignment: .top, spacing: 0) {
             Menu {
                 Picker(tr("Status"), selection: Binding(get: { i.status }, set: { s in setStatus(i, s) })) {
-                    ForEach(IssueRules.statuses, id: \.self) { s in Label(IssueRules.name(s), systemImage: IssueRules.statusIcon(s)).tag(s) }
+                    ForEach(IssueRules.statuses, id: \.self) { s in Label { Text(IssueRules.name(s)) } icon: { IssueGlyph.menuImage(status: s) }.tag(s) }
                 }
             } label: {
-                Image(systemName: IssueRules.statusIcon(i.status))
-                    .font(.system(size: 17))
-                    .foregroundStyle(IssueRules.statusColor(i.status))
+                StatusGlyph(status: i.status, size: 17)
                     .frame(width: 44, height: 42)
                     .contentShape(Rectangle())
             }
@@ -897,9 +876,7 @@ struct IssueRow: View, Equatable {
                 HStack(spacing: 8) {
                     // The priority only when one is set (the web's cards do the same); then Linear's key.
                     if issue.priority > 0 {
-                        Image(systemName: IssueRules.priorityIcon(issue.priority))
-                            .foregroundStyle(issue.priority == 1 ? Palette.danger : Palette.inkMuted)
-                            .accessibilityLabel(tr(IssueRules.priorities[min(issue.priority, 4)]))
+                        PriorityGlyph(priority: issue.priority, size: 11)
                     }
                     Text(issue.key).monospacedDigit().foregroundStyle(Palette.inkFaint)
                     if let assignee {
@@ -1025,14 +1002,14 @@ struct IssueEditor: View {
                 if !simple {
                     Menu {
                         Picker(tr("Status"), selection: $status) {
-                            ForEach(IssueRules.statuses, id: \.self) { s in Label(IssueRules.name(s), systemImage: IssueRules.statusIcon(s)).tag(s) }
+                            ForEach(IssueRules.statuses, id: \.self) { s in Label { Text(IssueRules.name(s)) } icon: { IssueGlyph.menuImage(status: s) }.tag(s) }
                         }
-                    } label: { chip(IssueRules.statusIcon(status), IssueRules.name(status), tint: IssueRules.statusColor(status)) }
+                    } label: { chip(nil, IssueRules.name(status), glyph: AnyView(StatusGlyph(status: status, size: 13))) }
                     Menu {
                         Picker(tr("Priority"), selection: $priority) {
-                            ForEach([1, 2, 3, 4, 0], id: \.self) { p in Label(tr(IssueRules.priorities[p]), systemImage: IssueRules.priorityIcon(p)).tag(p) }
+                            ForEach([1, 2, 3, 4, 0], id: \.self) { p in Label { Text(tr(IssueRules.priorities[p])) } icon: { IssueGlyph.menuImage(priority: p) }.tag(p) }
                         }
-                    } label: { chip(IssueRules.priorityIcon(priority), tr(IssueRules.priorities[priority]), tint: priority == 1 ? Palette.danger : Palette.inkMuted) }
+                    } label: { chip(nil, tr(IssueRules.priorities[priority]), glyph: AnyView(PriorityGlyph(priority: priority, size: 13))) }
                 }
                 // Who does it: with several people, or when someone else does it (web/Issues.tsx).
                 if !simple || IssueRules.whoShown(people: store.issueList?.people.count ?? 0) || (assignee != nil && assignee != store.issueList?.me) {
@@ -1094,9 +1071,10 @@ struct IssueEditor: View {
     }
 
     /// One property chip (Linear's): an icon or a colour dot, the value; faint while it is not set.
-    private func chip(_ icon: String?, _ text: String, tint: Color = Palette.inkMuted, faint: Bool = false, dot: Color? = nil) -> some View {
+    private func chip(_ icon: String?, _ text: String, tint: Color = Palette.inkMuted, faint: Bool = false, dot: Color? = nil, glyph: AnyView? = nil) -> some View {
         HStack(spacing: 6) {
             if let dot { Circle().fill(dot).frame(width: 8, height: 8) }
+            if let glyph { glyph }
             if let icon { Image(systemName: icon).font(.system(size: 12, weight: .semibold)).foregroundStyle(faint ? Palette.inkFaint : tint) }
             Text(text).font(.subheadline.weight(.medium)).foregroundStyle(faint ? Palette.inkFaint : Palette.ink).lineLimit(1)
         }

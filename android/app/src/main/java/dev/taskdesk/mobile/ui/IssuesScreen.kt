@@ -581,7 +581,7 @@ fun StatusGlyph(status: String, size: Int = 14) {
     }
 }
 
-/** The web's priority icons: a red "!" square (urgent), three bars filled by priority, a dash (none). */
+/** The web's priority icons: a red "!" square (urgent), three bars filled by priority, three short dashes (none). */
 @Composable
 fun PriorityGlyph(priority: Int) {
     val p = LocalPalette.current
@@ -603,7 +603,11 @@ fun PriorityGlyph(priority: Int) {
                     drawRoundRect(if (n < filled) p.inkMuted else p.line, topLeft = Offset(n * (bw + s * 0.17f), s - h), size = Size(bw, h), cornerRadius = androidx.compose.ui.geometry.CornerRadius(bw * 0.3f))
                 }
             }
-            else -> drawLine(p.inkFaint, Offset(s * 0.15f, s / 2), Offset(s * 0.85f, s / 2), s * 0.12f)
+            // None: three short dashes, like the web and the iPhone (a lone dash read as "minus").
+            else -> for (n in 0 until 3) {
+                val x = s * (0.12f + 0.3f * n)
+                drawLine(p.inkFaint, Offset(x, s / 2), Offset(x + s * 0.16f, s / 2), s * 0.12f, cap = androidx.compose.ui.graphics.StrokeCap.Round)
+            }
         }
     }
 }

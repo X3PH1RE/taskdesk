@@ -450,7 +450,7 @@ struct TodoRowView: View {
                         // The priority, like the To-dos page's rows (urgent spelled out in red).
                         if entry.priority > 0 && !done {
                             HStack(spacing: 3) {
-                                Image(systemName: IssueRules.priorityIcon(entry.priority))
+                                PriorityGlyph(priority: entry.priority, size: 11)
                                 if entry.priority == 1 { Text(tr("Urgent")).fontWeight(.medium) }
                             }
                             .foregroundStyle(entry.priority == 1 ? Palette.danger : Palette.inkMuted)
