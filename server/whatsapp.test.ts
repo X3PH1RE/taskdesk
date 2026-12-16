@@ -58,6 +58,33 @@ test('markdown becomes WhatsApp text; long text is cut at paragraphs', () => {
   assert.deepEqual(ch.chunks(long).map((c) => c[0]), ['a', 'b']);
 });
 
+test('WhatsApp: a fenced code block goes out as written', () => {
+  const block = '```bash\n# install deps\necho "<b>hi</b>"\n```';
+  assert.equal(wa.toWhatsApp(block), block);
+  assert.equal(wa.toWhatsApp('```\n# a\n\n\n\n# b\n```'), '```\n# a\n\n\n\n# b\n```');
+  assert.equal(wa.toWhatsApp('```sh\r\n# a\r\n```'), '```sh\n# a\n```');
+  // A NUL in the text can never be taken for a place where code was set aside.
+  assert.equal(wa.toWhatsApp('a \u00000\u0000 b `code`'), 'a 0 b `code`');
+});
+
+test('WhatsApp: inline code goes out as written', () => {
+  assert.equal(wa.toWhatsApp('Use `List<String>` here'), 'Use `List<String>` here');
+  assert.equal(wa.toWhatsApp('Set `**x**`, `__init__` or `~~x~~`'), 'Set `**x**`, `__init__` or `~~x~~`');
+});
+
+test('WhatsApp: Markdown marks, links and images inside code stay as written', () => {
+  const code = '__init__ **x** ~~x~~ [a](https://x.y/1) ![alt](img.png) <i>t</i>';
+  assert.equal(wa.toWhatsApp('```py\n' + code + '\n```'), '```py\n' + code + '\n```');
+  assert.equal(wa.toWhatsApp('`' + code + '`'), '`' + code + '`');
+});
+
+test('WhatsApp: rewritten text next to code keeps the code as written', () => {
+  assert.equal(
+    wa.toWhatsApp('Run `x<y>` then **go**:\n```\n# c\n```\n## After <b>this</b>'),
+    'Run `x<y>` then *go*:\n```\n# c\n```\n*After this*',
+  );
+});
+
 test('cards: question with numbered options, done with numbered next steps; orchestrator rows stay out', () => {
   const ask = wa.outgoing(ev({ kind: 'ask', question: 'Which one?', options: [{ label: 'A (Recommended)' }, { label: 'B' }, { label: 'Later', kind: 'remind', at: '+1h' }], links: [], commands: [] }));
   assert.match(ask!.text, /Which one\?/);
