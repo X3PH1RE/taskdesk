@@ -41,7 +41,7 @@
     {"id": "list.priority", "what": "Priority chats on top with a pop-up", "find": {"web": "isPriority", "ios": "isPriority", "android": "isPriority"}, "on": ["web", "ios", "android"], "area": "list"},
     {"id": "list.projects", "what": "Chats grouped by project, a group folds", "find": "/api/projects", "on": ["web", "ios", "android"], "area": "list"},
     {"id": "list.project-chat", "what": "New chat in a project", "find": {"*": "New chat in \\{"}, "on": ["web", "ios", "android"], "area": "list"},
-    {"id": "list.sort", "what": "Sort the list: list, groups or projects", "find": {"web": "saveSidebar", "*": "Sort into"}, "on": ["web"], "why": "later", "area": "list"},
+    {"id": "list.sort", "what": "Sort the list: list, groups or projects", "find": {"web": "saveSidebar", "*": "Sort into"}, "route": "POST /api/settings/sidebar-sort", "on": ["web", "ios", "android"], "area": "list"},
     {"id": "list.side-rollup", "what": "Side chats roll up into their main chat row", "find": {"web": "countSides", "*": "countSides|rollUp"}, "on": ["web"], "why": "later", "area": "list"},
     {"id": "list.offers", "what": "Waiting for you to take over", "find": "Waiting for you to take over", "on": ["web", "ios", "android"], "area": "list"},
     {"id": "list.start-now", "what": "Start now on a chat waiting for room", "find": "start-now", "route": "POST /api/tasks/x/start-now", "on": ["web", "ios", "android"], "area": "list"},

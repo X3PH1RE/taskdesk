@@ -14,6 +14,7 @@ enum InterfaceActions {
         "list.priority",
         "list.projects",
         "list.project-chat",
+        "list.sort",
         "list.offers",
         "list.start-now",
         "list.refresh",
