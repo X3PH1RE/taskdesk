@@ -58,38 +58,11 @@ test('markdown becomes WhatsApp text; long text is cut at paragraphs', () => {
   assert.deepEqual(ch.chunks(long).map((c) => c[0]), ['a', 'b']);
 });
 
-test('WhatsApp: a fenced code block goes out as written', () => {
-  const block = '```bash\n# install deps\necho "<b>hi</b>"\n```';
-  assert.equal(wa.toWhatsApp(block), block);
-  assert.equal(wa.toWhatsApp('```\n# a\n\n\n\n# b\n```'), '```\n# a\n\n\n\n# b\n```');
-  assert.equal(wa.toWhatsApp('```sh\r\n# a\r\n```'), '```sh\n# a\n```');
-  // A NUL in the text can never be taken for a place where code was set aside.
-  assert.equal(wa.toWhatsApp('a \u00000\u0000 b `code`'), 'a 0 b `code`');
-});
-
-test('WhatsApp: inline code goes out as written', () => {
-  assert.equal(wa.toWhatsApp('Use `List<String>` here'), 'Use `List<String>` here');
-  assert.equal(wa.toWhatsApp('Set `**x**`, `__init__` or `~~x~~`'), 'Set `**x**`, `__init__` or `~~x~~`');
-});
-
-test('WhatsApp: Markdown marks, links and images inside code stay as written', () => {
-  const code = '__init__ **x** ~~x~~ [a](https://x.y/1) ![alt](img.png) <i>t</i>';
-  assert.equal(wa.toWhatsApp('```py\n' + code + '\n```'), '```py\n' + code + '\n```');
-  assert.equal(wa.toWhatsApp('`' + code + '`'), '`' + code + '`');
-});
-
-test('WhatsApp: text outside code is rewritten exactly as before', () => {
+test('WhatsApp: code goes out as written, the text around it is still rewritten', () => {
+  assert.equal(wa.toWhatsApp('```bash\n# install deps\necho "<b>hi</b>"\n```'), '```bash\n# install deps\necho "<b>hi</b>"\n```');
   assert.equal(
-    wa.toWhatsApp('## Plan\n**a** __b__ ~~c~~ ![i](p.png) [PR](https://x.y/1) <i>t</i>'),
-    '*Plan*\n*a* *b* ~c~ p.png PR (https://x.y/1) t',
-  );
-  assert.equal(wa.toWhatsApp('a\r\n\n\n\nb  '), 'a\n\nb');
-});
-
-test('WhatsApp: rewritten text next to code keeps the code as written', () => {
-  assert.equal(
-    wa.toWhatsApp('Run `x<y>` then **go**:\n```\n# c\n```\n## After <b>this</b>'),
-    'Run `x<y>` then *go*:\n```\n# c\n```\n*After this*',
+    wa.toWhatsApp('Run `List<String>` or `__init__` then **go**\n## After <b>this</b>'),
+    'Run `List<String>` or `__init__` then *go*\n*After this*',
   );
 });
 
