@@ -1437,6 +1437,10 @@ struct API {
         do { return try JSONDecoder().decode(ProjectsInfo.self, from: await send("/api/projects", timeout: 6)) }
         catch let APIError.http(code, _) where code == 404 { return nil }
     }
+    /// How the list sorts ("list" or "folders"), alone (POST /api/settings/sidebar-sort); the projects as saved.
+    func setListSort(_ sort: String) async throws -> ProjectsInfo? {
+        try JSONDecoder().decode(ProjectsInfo.self, from: await send("/api/settings/sidebar-sort", method: "POST", body: ["sort": sort], timeout: 15))
+    }
     /// A project's chats, the archived ones too (the person's own; the same slim shape as the list).
     func projectTasks(_ id: String) async throws -> [TaskItem] {
         let q = id.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? id

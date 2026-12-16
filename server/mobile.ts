@@ -482,6 +482,8 @@ export function allowed(method: string, parts: string[]): boolean {
   // Projects (web/projects.ts): the person's projects and which chat is in which, read only (changing them stays on the
   // computer's app).
   if (parts[1] === 'projects' && parts.length === 2) return method === 'GET';
+  // The list's filter menu: one list or by projects (only the sort, never the projects).
+  if (parts[1] === 'settings' && parts.length === 3 && parts[2] === 'sidebar-sort') return method === 'POST';
   // The phone can write specific personal settings through their dedicated routes.
   if (parts[1] === 'settings' && parts.length === 3 && (parts[2] === 'working-chip' || parts[2] === 'voice' || parts[2] === 'bug-offers' || parts[2] === 'language' || parts[2] === 'time-zone' || parts[2] === 'name' || parts[2] === 'names-in-app-language')) return method === 'POST';
   // Settings › Sessions: the person's own switches and default folder (routes/settings.ts), one lean route.

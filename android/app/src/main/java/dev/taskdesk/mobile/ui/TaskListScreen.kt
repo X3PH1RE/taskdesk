@@ -223,6 +223,8 @@ fun TaskListScreen(
     /** A project heading's menu: its page, and New task in it. */
     onOpenProject: ((String) -> Unit)? = null,
     onNewInProject: ((String) -> Unit)? = null,
+    /** The filter menu's Sort into: one list ("list") or by projects ("folders"), the person's own setting. */
+    onSort: (String) -> Unit = {},
     /** The server browser's live view (the globe in the top bar); null: this server has none for me. */
     onBrowser: (() -> Unit)? = null,
     /** Settings › App › Sidebar: whether the Later and Scheduled tiles show under Chats on this device. */
@@ -267,6 +269,7 @@ fun TaskListScreen(
             ) else TopAppBar(
                 title = { if (servers != null) ServerSwitcher(servers) else Text(tr("Chats"), fontWeight = FontWeight.SemiBold) },
                 actions = {
+                    ListFilterMenu(who = who, onWho = onWho, whoShown = whoShown, projects = projects, onSort = onSort)
                     if (onBrowser != null) IconButton(onClick = onBrowser) { Icon(Glyphs.Globe, tr("Server browser"), tint = p.inkMuted) }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = p.bg),
@@ -311,7 +314,8 @@ fun TaskListScreen(
                     }
                 }
             }
-            if (whoShown) SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 4.dp)) {
+            // The list itself has the switch in its filter menu (top right); "Share to…" keeps it here.
+            if (whoShown && pick != null) SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 4.dp)) {
                 Who.entries.forEachIndexed { i, w ->
                     SegmentedButton(selected = who == w, onClick = { onWho(w) }, shape = SegmentedButtonDefaults.itemShape(i, Who.entries.size), icon = {}) {
                         Text(w.label, maxLines = 1, style = MaterialTheme.typography.labelMedium)
@@ -801,4 +805,47 @@ private fun ServerSwitcher(servers: ServerChoice) {
             )
         }
     }
+}
+
+/** The Chats list's filter (top right), the desktop sidebar's menu (web/SideSort.tsx) on the phone: Show (Only mine or
+ *  Everyone, on a shared server with Only my tasks off) and Sort into (One list or Projects, while the person has
+ *  projects; the same setting as the computer). Tinted while not at the defaults; nothing to pick, no button. */
+@Composable
+private fun ListFilterMenu(who: Who, onWho: (Who) -> Unit, whoShown: Boolean, projects: dev.taskdesk.mobile.ProjectsInfo?, onSort: (String) -> Unit) {
+    val p = LocalPalette.current
+    val hasProjects = projects?.projects?.isNotEmpty() == true
+    if (!whoShown && !hasProjects) return
+    val sort = if (projects?.sort == "folders") "folders" else "list"
+    val active = (whoShown && who == Who.ALL) || (hasProjects && sort == "folders")
+    var open by remember { mutableStateOf(false) }
+    Box {
+        IconButton(onClick = { open = true }) { Icon(Glyphs.Filter, tr("Sort and filter chats"), tint = if (active) p.info else p.inkMuted) }
+        androidx.compose.material3.DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            if (whoShown) {
+                FilterHead(tr("Show"))
+                FilterItem(tr("Only mine"), who == Who.MINE) { open = false; onWho(Who.MINE) }
+                FilterItem(tr("Everyone"), who == Who.ALL) { open = false; onWho(Who.ALL) }
+            }
+            if (hasProjects) {
+                if (whoShown) androidx.compose.material3.HorizontalDivider()
+                FilterHead(tr("Sort into"))
+                FilterItem(tr("One list"), sort == "list") { open = false; onSort("list") }
+                FilterItem(tr("Projects"), sort == "folders") { open = false; onSort("folders") }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FilterHead(text: String) {
+    Text(text, color = LocalPalette.current.inkFaint, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
+}
+
+@Composable
+private fun FilterItem(label: String, on: Boolean, pick: () -> Unit) {
+    androidx.compose.material3.DropdownMenuItem(
+        text = { Text(label, fontWeight = if (on) FontWeight.SemiBold else null) },
+        trailingIcon = { if (on) Icon(Icons.Filled.Check, null, tint = LocalPalette.current.ink) },
+        onClick = pick,
+    )
 }

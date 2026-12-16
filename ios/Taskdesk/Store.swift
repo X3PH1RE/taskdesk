@@ -714,6 +714,21 @@ final class Store: ObservableObject {
         return await attempt { try await api.projects() }
     }
 
+    /// The list's filter menu: one list ("list") or by projects ("folders"), the person's own setting on the server (the
+    /// computer's sidebar sorts the same way). Shown at once; back as it was when the server refuses.
+    func setListSort(_ sort: String) async {
+        guard let api, var info = projects, info.sort != sort else { return }
+        let was = info
+        info.sort = sort
+        withAnimation(.snappy) { projects = info }
+        do {
+            if let saved = try await api.setListSort(sort) { projectsAt = Date(); if saved != projects { projects = saved } }
+        } catch {
+            withAnimation(.snappy) { projects = was }
+            show(tr("Could not change how the list sorts."))
+        }
+    }
+
     /// The person pulled the list: the projects come along now, not after their 20 s.
     func projectsDue() { projectsAt = nil }
 

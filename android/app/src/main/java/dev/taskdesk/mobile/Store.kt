@@ -156,6 +156,19 @@ class Store(app: Application) : AndroidViewModel(app) {
     /** Shared server: the list shows Mine or Everyone (web/team.ts `filterTasks`). Every app start opens on Mine. */
     val who = MutableStateFlow(Who.MINE)
     fun setWho(w: Who) { who.value = w }
+    /** The filter menu's Sort into: one list or by projects, the person's own setting on the server (the computer's
+     *  sidebar sorts the same way). Shown at once; back as it was when the server refuses. */
+    fun setListSort(sort: String) {
+        val p = pairing.value ?: return
+        val was = projects.value ?: return
+        if (was.sort == sort) return
+        projects.value = was.copy(sort = sort)
+        viewModelScope.launch {
+            runCatching { Api(p).setListSort(sort) }
+                .onSuccess { saved -> if (saved != null) projects.value = saved }
+                .onFailure { projects.value = was; toast.value = Toast(tr("Could not change how the list sorts.")) }
+        }
+    }
     /** The person's own settings the phone applies (PersonalPrefs.kt): read with /api/me, once a minute and whenever
      *  Settings reads or saves them, so a switch there changes the list at once. */
     val personal = MutableStateFlow(PersonalPrefs())

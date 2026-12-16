@@ -768,7 +768,6 @@ struct TaskListView: View {
                 .listRowBackground(Color.clear)
                 .listRowSeparator(.hidden)
         }
-        if store.showsWho { whoseFilter.id("list-top-who") }
         if store.shadowing {
             // The list on screen is old and a new one is on its way (Store.shadowing): shadow rows in its place.
             ForEach(0 ..< 8, id: \.self) { i in
@@ -950,7 +949,6 @@ struct TaskListView: View {
     /// there is none (shadow rows, an empty page).
     private var topRow: String? {
         if ServerInfo.tailscaleNotice(tailscale: store.pairing?.overTailscale == true) != nil { return "list-top-note" }
-        if store.showsWho { return "list-top-who" }
         if store.shadowing { return nil }
         if let t = offers.first { return t.id }
         if let t = pins.first { return t.id }
@@ -1209,6 +1207,10 @@ struct TaskListView: View {
                     // Two or more saved servers: the current one's name, a tap lists them all (switch, Add server…).
                     ToolbarItem(placement: .topBarLeading) { serverSwitcher }
                 }
+                if !onTilePage && ListFilterMenu.shown(store) {
+                    // Whose chats show and how they sort, like the desktop sidebar's filter (web/SideSort.tsx).
+                    ToolbarItem(placement: .topBarTrailing) { ListFilterMenu() }
+                }
                 if store.hasBrowser && !onTilePage {
                     // The server browser's live view (no tab of its own): beside the list on two columns, else full screen.
                     ToolbarItem(placement: .topBarTrailing) {
@@ -1251,8 +1253,6 @@ struct TaskListView: View {
         }
     }
 
-    /// Shared server: mine (default) or everyone's tasks.
-    private var whoseFilter: some View { WhoFilter() }
 
     #if DEBUG
     /// Simulator walkthroughs: `-demoSection reminders|workflows|archived` (a tile page; `working` is Chats), `-demoTab bots`,
@@ -2041,6 +2041,40 @@ struct WhoFilter: View {
         .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 4, trailing: 0))
         .listRowBackground(Color.clear)
         .listRowSeparator(.hidden)
+    }
+}
+
+/// The Chats list's filter (top right), the desktop sidebar's menu (web/SideSort.tsx) on the phone: Show (Only mine or
+/// Everyone, on a shared server with "Only my tasks" off) and Sort into (One list or Projects, while the person has
+/// projects; the same setting as the computer, POST /api/settings/sidebar-sort). Filled while not at the defaults.
+struct ListFilterMenu: View {
+    @EnvironmentObject var store: Store
+
+    /// Anything to pick: the Mine / Everyone switch or projects to sort by.
+    static func shown(_ store: Store) -> Bool { store.showsWho || hasProjects(store) }
+    static func hasProjects(_ store: Store) -> Bool { !(store.projects?.projects.isEmpty ?? true) }
+
+    var body: some View {
+        let sort = store.projects?.sort == "folders" ? "folders" : "list"
+        let active = (store.showsWho && store.who == .all) || (Self.hasProjects(store) && sort == "folders")
+        Menu {
+            if store.showsWho {
+                Picker(selection: Haptics.ticking($store.who)) {
+                    Label(tr("Only mine"), systemImage: "person").tag(Store.Who.mine)
+                    Label(tr("Everyone"), systemImage: "person.2").tag(Store.Who.all)
+                } label: { Text(tr("Show")) }
+                .pickerStyle(.inline)
+            }
+            if Self.hasProjects(store) {
+                Picker(selection: Binding(get: { sort }, set: { v in Haptics.selection(); Task { await store.setListSort(v) } })) {
+                    Label(tr("One list"), systemImage: "list.bullet").tag("list")
+                    Label(tr("Projects"), systemImage: "folder").tag("folders")
+                } label: { Text(tr("Sort into")) }
+                .pickerStyle(.inline)
+            }
+        } label: {
+            Label(tr("Sort and filter chats"), systemImage: active ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
+        }
     }
 }
 

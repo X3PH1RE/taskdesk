@@ -260,6 +260,9 @@ class Api(private val pairing: Pairing) {
     } catch (e: ApiException) {
         if (e.code == 404) null else throw e
     }
+    /** How the list sorts ("list" or "folders"), alone (POST /api/settings/sidebar-sort); the projects as saved. */
+    suspend fun setListSort(sort: String): dev.taskdesk.mobile.ProjectsInfo? =
+        json.decodeFromString(dev.taskdesk.mobile.ProjectsInfo.serializer(), send("/api/settings/sidebar-sort", "POST", mapOf("sort" to sort)))
     /** A project's chats of mine, archived ones too (GET /api/tasks?project=<id>). */
     suspend fun projectTasks(id: String): List<TaskItem> =
         json.decodeFromString(ListSerializer(TaskItem.serializer()), send("/api/tasks?project=" + enc(id)))

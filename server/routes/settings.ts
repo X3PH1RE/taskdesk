@@ -105,6 +105,14 @@ export function register(router: Router) {
     const { parts, method } = route(req, url);
     // The person's projects and which chat is in which (web/projects.ts): what the phone apps group their list by.
     if (parts[1] === 'projects' && parts.length === 2 && method === 'GET') return json(res, 200, getSettings(ctx.person).sidebar);
+    // How the list sorts (one list or by projects), alone: the phone apps' filter menu changes only this, never the
+    // projects themselves. Answers the projects as GET does.
+    if (parts[1] === 'settings' && parts[2] === 'sidebar-sort' && parts.length === 3 && method === 'POST') {
+      const body = await readBody(req);
+      if (body.sort !== 'list' && body.sort !== 'folders') return json(res, 400, { error: 'sort must be list or folders' });
+      const sidebar = getSettings(ctx.person).sidebar;
+      return json(res, 200, saveSettings({ sidebar: sidebarOf({ ...sidebar, sort: body.sort }) }, ctx.person).sidebar);
+    }
     if (parts[1] === 'projects' && parts[3] === 'files' && parts.length === 4) {
       const id = parts[2];
       const exists = () => getSettings(ctx.person).sidebar.projects.some((p) => p.id === id);
