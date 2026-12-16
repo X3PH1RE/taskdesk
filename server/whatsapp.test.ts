@@ -78,6 +78,14 @@ test('WhatsApp: Markdown marks, links and images inside code stay as written', (
   assert.equal(wa.toWhatsApp('`' + code + '`'), '`' + code + '`');
 });
 
+test('WhatsApp: text outside code is rewritten exactly as before', () => {
+  assert.equal(
+    wa.toWhatsApp('## Plan\n**a** __b__ ~~c~~ ![i](p.png) [PR](https://x.y/1) <i>t</i>'),
+    '*Plan*\n*a* *b* ~c~ p.png PR (https://x.y/1) t',
+  );
+  assert.equal(wa.toWhatsApp('a\r\n\n\n\nb  '), 'a\n\nb');
+});
+
 test('WhatsApp: rewritten text next to code keeps the code as written', () => {
   assert.equal(
     wa.toWhatsApp('Run `x<y>` then **go**:\n```\n# c\n```\n## After <b>this</b>'),
