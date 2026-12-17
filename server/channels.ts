@@ -329,9 +329,12 @@ export function chunks(text: string, max = 3500): string[] {
     if (cut < max / 2) cut = pairSafe(rest, max);
     if (cut < 1) cut = rest.length;
     let part = rest.slice(0, cut).trim();
-    rest = rest.slice(cut).trim();
-    // A cut inside a code block: close it here and open it again in the next part, so both render as code.
     const fence = openFence(part);
+    const after = rest.slice(cut);
+    // In a code block, cut at a line end, the next line keeps its indent (Python and YAML need it): only the blank
+    // lines at the cut go. Anywhere else, and after a cut at a space, the spaces at the cut go too.
+    rest = fence !== null && after.startsWith('\n') ? after.replace(/^(?:[ \t]*\r?\n)+/, '').trimEnd() : after.trim();
+    // A cut inside a code block: close it here and open it again in the next part, so both render as code.
     if (fence !== null && rest) {
       const tag = fence.length <= 32 ? fence : '';
       const reopened = '```' + tag + '\n' + rest;

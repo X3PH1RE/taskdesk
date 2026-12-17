@@ -147,6 +147,26 @@ test('chunks: a code block cut in two stays a code block in both parts', () => {
   assert.equal(parts.join('\n').replace(/```(sh)?/g, '').match(/\d+/g)!.length, 1300);
 });
 
+// The code lines of all parts, in order, without the fence lines the cut adds.
+const codeLinesOf = (parts: string[]) => parts.flatMap((p) => p.split('\n')).filter((l) => !/^```\w*$/.test(l));
+
+test('chunks: a code block cut in two keeps the indent of its first line in the next part', () => {
+  // 150 indented lines (about 2,000 characters): a limit of 1000 cuts inside the block, on a line start.
+  const code = ['def f():', ...Array.from({ length: 150 }, (_, i) => `    x${i + 1} = ${i + 1}`)];
+  const parts = ch.chunks('```python\n' + code.join('\n') + '\n```', 1000);
+  assert.ok(parts.length > 1);
+  for (const p of parts.slice(1)) assert.match(p, /^```python\n {4}x\d+ = \d+\n/, JSON.stringify(p.slice(0, 40)));
+  // Nothing lost or changed: the code lines of all parts, in order, are the original lines.
+  assert.deepEqual(codeLinesOf(parts), code);
+});
+
+test('chunks: a YAML block keeps its nesting across a cut', () => {
+  const code = Array.from({ length: 40 }, (_, i) => [`  - name: item${i}`, `    value: ${i}`, '    tags:', `      - t${i}`]).flat();
+  const parts = ch.chunks('```yaml\n' + code.join('\n') + '\n```', 400);
+  assert.ok(parts.length > 2);
+  assert.deepEqual(codeLinesOf(parts), code);
+});
+
 test('chunks: a long unspaced code fence info string terminates without looping', () => {
   const a = ch.chunks('```' + 'a'.repeat(3500) + '\nhello', 3500);
   assert.equal(a.length, 2);
