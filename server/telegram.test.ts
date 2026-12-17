@@ -167,6 +167,39 @@ test('chunks: a YAML block keeps its nesting across a cut', () => {
   assert.deepEqual(codeLinesOf(parts), code);
 });
 
+test('chunks: a cut inside one long code line (at a space) starts the next part without that space', () => {
+  const parts = ch.chunks('```sh\n' + 'word '.repeat(400) + '\n```', 500);
+  assert.ok(parts.length > 2);
+  for (const p of parts.slice(1)) assert.match(p, /^```sh\nword/, JSON.stringify(p.slice(0, 20)));
+});
+
+test('chunks: text outside a code block is cut as before, no part starts or ends with a space or a line break', () => {
+  const prose = Array.from({ length: 30 }, (_, i) => `Paragraph ${i} ` + 'word '.repeat(30)).join('\n\n');
+  const parts = ch.chunks(prose, 500);
+  assert.ok(parts.length > 3);
+  for (const p of parts) assert.equal(p, p.trim());
+});
+
+test('chunks: at any limit the parts end, are never a bare fence and (with room for a line) keep every code line', () => {
+  const code = ['def f(x):', '    if x:', '        return [', ...Array.from({ length: 12 }, (_, i) => `            ${i},`), '        ]', '    return None'];
+  const texts = [
+    '```python\n' + code.join('\n') + '\n```',
+    'Intro text here.\n\n```python\n' + code.join('\n') + '\n```\n\nDone.',
+    '```python\n' + code.join('\n') + '\n    ', // cut off inside the block: no closing fence, ends in an indent-only line
+  ];
+  const known = new Set(code);
+  for (const text of texts) {
+    // From 20 up: below that the opening fence line alone is over half of the limit (real limits start at 1,900).
+    for (let max = 20; max <= 220; max++) {
+      const parts = ch.chunks(text, max);
+      assert.ok(parts.length > 0, `max ${max}`);
+      for (const p of parts) assert.ok(p.trim() && !/^```\w*$/.test(p), `max ${max}: ${JSON.stringify(p)}`);
+      // A line of at most 25 characters always has a line end in the last half of 60 or more: no cut inside a line.
+      if (max >= 60) assert.deepEqual(codeLinesOf(parts).filter((l) => known.has(l)), code, `max ${max}`);
+    }
+  }
+});
+
 test('chunks: a long unspaced code fence info string terminates without looping', () => {
   const a = ch.chunks('```' + 'a'.repeat(3500) + '\nhello', 3500);
   assert.equal(a.length, 2);
